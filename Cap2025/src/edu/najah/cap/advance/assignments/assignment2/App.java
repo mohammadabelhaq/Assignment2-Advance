@@ -1,19 +1,54 @@
 package edu.najah.cap.advance.assignments.assignment2;
 
+import edu.najah.cap.advance.assignments.assignment2.api.IEventProcessor;
+import edu.najah.cap.advance.assignments.assignment2.handlers.*;
+import edu.najah.cap.advance.assignments.assignment2.processing.*;
+import edu.najah.cap.advance.assignments.assignment2.proxy.EventProcessorProxy;
+import edu.najah.cap.advance.assignments.assignment2.pool.ConnectionPool;
+import edu.najah.cap.advance.assignments.assignment2.prototype.EventPrototypeRegistry;
+import edu.najah.cap.advance.assignments.assignment2.prototype.PrototypeEvent;
+
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
+
 public class App {
-
     public static void main(String[] args) {
-        EventProcessor eventProcessor = new EventProcessor(new Database(), new Dashboard(), new Logger());
 
-        Event e1 = new Event("USER", "user-click");
-        e1.setEncrypt(true);
-        e1.setAddMetadata(true);
-        e1.setMetadata("u=42");
+        // Connection Pool DB
+        Database database = new PoolDatabase(new ConnectionPool(3));
 
-        eventProcessor.process(e1);
+        Dashboard dashboard = new Dashboard();
+        Logger logger = new Logger();
 
-        Event e2 = new Event("SECURITY", "failed-login");
-        e2.setCompress(true);
-        eventProcessor.process(e2);
+        // Transform pipeline (Strategy)
+        TransformPipeline pipeline = new TransformPipeline(Arrays.asList(
+                new MetadataTransform(),
+                new EncryptTransform(),
+                new CompressTransform()
+        ));
+
+        // Handlers (Strategy)
+        Map<String, EventHandler> handlers = new HashMap<String, EventHandler>();
+        handlers.put("SECURITY", new SecurityEventHandler());
+        handlers.put("USER", new UserEventHandler());
+        handlers.put("SYSTEM", new SystemEventHandler());
+
+        IEventProcessor core = new EventProcessor(database, pipeline, handlers);
+        IEventProcessor processor = new EventProcessorProxy(core, dashboard, logger);
+
+        // Prototype
+        EventPrototypeRegistry reg = new EventPrototypeRegistry();
+
+        PrototypeEvent securityTemplate = new PrototypeEvent("SECURITY", "");
+        securityTemplate.setEncrypt(true);
+        securityTemplate.setCompress(true);
+        securityTemplate.setAddMetadata(true);
+        securityTemplate.setMetadata("m1");
+        reg.register("SECURITY_DEFAULT", securityTemplate);
+
+        Event e = reg.create("SECURITY_DEFAULT", "hello");
+
+        processor.process(e);
     }
 }

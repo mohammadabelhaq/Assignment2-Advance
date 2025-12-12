@@ -1,56 +1,37 @@
 package edu.najah.cap.advance.assignments.assignment2;
 
-public class EventProcessor {
+import edu.najah.cap.advance.assignments.assignment2.api.IEventProcessor;
+import edu.najah.cap.advance.assignments.assignment2.handlers.DefaultEventHandler;
+import edu.najah.cap.advance.assignments.assignment2.handlers.EventHandler;
+import edu.najah.cap.advance.assignments.assignment2.processing.TransformPipeline;
 
-    private Database database;
-    private Dashboard dashboard;
-    private Logger logger;
+import java.util.Map;
 
-    public EventProcessor(Database database, Dashboard dashboard, Logger logger) {
+public class EventProcessor implements IEventProcessor {
+
+    private final Database database;
+    private final TransformPipeline pipeline;
+    private final Map<String, EventHandler> handlers;
+    private final EventHandler defaultHandler = new DefaultEventHandler();
+
+    public EventProcessor(Database database, TransformPipeline pipeline, Map<String, EventHandler> handlers) {
         this.database = database;
-        this.dashboard = dashboard;
-        this.logger = logger;
+        this.pipeline = pipeline;
+        this.handlers = handlers;
     }
 
-    // One giant method that processes all types based on event.type
+    @Override
     public void process(Event e) {
-        // validate the new event!
-        if (e.getPayload() == null || e.getPayload().isEmpty()) {
-            System.out.println("Invalid event");
-            return;
+        String data = pipeline.run(e);
+
+        // keep id stable if already set by proxy or elsewhere
+        if (e.getId() == null) {
+            e.setId(System.currentTimeMillis() + "-" + Math.abs(data.hashCode()));
         }
 
-        // notify various subsystems with new event.
-        dashboard.updateMetrics(e);
-        logger.log(e);
-
-        // transform (lots of if/else)
-        String data = e.getPayload();
-        if (e.isEncrypt()) {
-            // naive encryption
-            data = "ENC(" + data + ")";
-        }
-        if (e.isCompress()) {
-            data = "CMP(" + data + ")";
-        }
-        if (e.isAddMetadata()) {
-            data = "META(" + e.getMetadata() + ")::" + data;
-        }
-
-        // persist
-        e.setId(System.currentTimeMillis() + "-" + Math.abs(data.hashCode()));
         database.save(e.getId(), data);
 
-        // extra behavior depending on type
-        if ("SECURITY".equals(e.getType())) {
-            // duplicate security handling across code
-            System.out.println("[SECURITY] extra analysis for " + e.getId());
-            // directly send to security monitor (hard-coded)
-            System.out.println("[SecurityMonitor] alert for " + e.getId());
-        } else if ("USER".equals(e.getType())) {
-            System.out.println("[USER] user-specific step for " + e.getId());
-        } else if ("SYSTEM".equals(e.getType())) {
-            System.out.println("[SYSTEM] system audit log " + e.getId());
-        }
+        EventHandler h = handlers.getOrDefault(e.getType(), defaultHandler);
+        h.handle(e);
     }
 }
